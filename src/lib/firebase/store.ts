@@ -1,4 +1,4 @@
-import { Skill, Milestone, Topic, Resource } from './models';
+import { Skill, Milestone, Topic, Resource, NoteSection } from './models';
 import { generateLearningMilestones } from '@/ai/flows/generate-learning-milestones';
 import { recommendLearningResources, RecommendLearningResourcesOutput } from '@/ai/flows/recommend-learning-resources';
 
@@ -92,7 +92,7 @@ export const enrichTopicWithAI = async (skillId: string, milestoneId: string, to
     topic: topic.name
   });
 
-  topic.notes = aiOutput.notes;
+  topic.notes = aiOutput.sections; // Save the structured sections
   topic.videoReferences = aiOutput.videoReferences;
   topic.documentation = aiOutput.documentation;
   topic.articles = aiOutput.articles;

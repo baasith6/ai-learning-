@@ -1,9 +1,9 @@
 'use server';
 
 /**
- * @fileOverview AI flow to generate comprehensive study notes and curate learning resources for a topic.
+ * @fileOverview AI flow to generate structured, high-quality study materials and curate learning resources.
  *
- * - recommendLearningResources - Function to generate notes and curate resources.
+ * - recommendLearningResources - Function to generate structured sections and curate resources.
  * - RecommendLearningResourcesInput - Input type for the function.
  * - RecommendLearningResourcesOutput - Output type for the function.
  */
@@ -16,6 +16,12 @@ const ResourceSchema = z.object({
   url: z.string().describe('The URL to the resource or a search query link.'),
 });
 
+const NoteSectionSchema = z.object({
+  title: z.string().describe('A concise title for this section of the notes.'),
+  content: z.string().describe('The main content. For "list" type, provide a newline-separated list. For "code", provide just the code snippet.'),
+  type: z.enum(['text', 'code', 'list', 'tip', 'warning']).describe('The format/importance of this section.'),
+});
+
 const RecommendLearningResourcesInputSchema = z.object({
   skill: z.string().describe('The skill for which to recommend resources.'),
   milestone: z.string().describe('The specific milestone within the skill.'),
@@ -24,10 +30,10 @@ const RecommendLearningResourcesInputSchema = z.object({
 export type RecommendLearningResourcesInput = z.infer<typeof RecommendLearningResourcesInputSchema>;
 
 const RecommendLearningResourcesOutputSchema = z.object({
-  notes: z.string().describe('Comprehensive study notes, cheat sheets, or key concepts for this topic in Markdown format.'),
-  videoReferences: z.array(ResourceSchema).describe('Relevant video tutorials or YouTube search links.'),
-  documentation: z.array(ResourceSchema).describe('Official documentation or deep-dive technical guides.'),
-  articles: z.array(ResourceSchema).describe('Helpful blog posts, tutorials, or articles.'),
+  sections: z.array(NoteSectionSchema).describe('Logical, bite-sized sections for learning the topic.'),
+  videoReferences: z.array(ResourceSchema).describe('Relevant video tutorials.'),
+  documentation: z.array(ResourceSchema).describe('Official documentation or deep-dive guides.'),
+  articles: z.array(ResourceSchema).describe('Helpful blog posts or tutorials.'),
 });
 export type RecommendLearningResourcesOutput = z.infer<typeof RecommendLearningResourcesOutputSchema>;
 
@@ -47,14 +53,20 @@ const prompt = ai.definePrompt({
   Milestone: {{{milestone}}}
   Topic: {{{topic}}}
 
-  Please provide:
-  1. Detailed Study Notes: A comprehensive summary of the key concepts, syntax (if applicable), and "gotchas" for this topic. Use Markdown formatting.
-  2. Video References: 2-3 links to high-quality video content (e.g., specific YouTube videos or YouTube search links).
-  3. Official Documentation: 1-2 links to the most authoritative documentation available for this topic.
-  4. Articles: 2-3 high-quality blog posts or tutorials.
+  Please provide a structured set of study notes divided into logical sections. 
+  Each section should have a type:
+  - 'text': For descriptive content or explanations.
+  - 'code': For syntax examples or implementation details.
+  - 'list': For key takeaways or steps.
+  - 'tip': For best practices or helpful shortcuts.
+  - 'warning': For common mistakes or pitfalls ("gotchas").
 
-  For URLs that you don't know exactly, generate a relevant Google or YouTube search URL.
-  `,
+  Also provide:
+  1. Video References: 2-3 links to high-quality video content (YouTube).
+  2. Official Documentation: 1-2 links to the authoritative documentation.
+  3. Articles: 2-3 high-quality blog posts.
+
+  Be concise but thorough. Ensure the content is easy to read and logically organized.`,
 });
 
 const recommendLearningResourcesFlow = ai.defineFlow(

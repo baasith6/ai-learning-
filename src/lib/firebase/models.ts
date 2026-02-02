@@ -3,13 +3,19 @@ export interface Resource {
   url: string;
 }
 
+export interface NoteSection {
+  title: string;
+  content: string;
+  type: 'text' | 'code' | 'list' | 'tip' | 'warning';
+}
+
 export interface Topic {
   id: string;
   name: string;
   completed: boolean;
   timeSpentMinutes: number;
   resources: string[];
-  notes?: string;
+  notes?: NoteSection[];
   videoReferences?: Resource[];
   documentation?: Resource[];
   articles?: Resource[];
