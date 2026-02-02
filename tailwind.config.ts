@@ -11,7 +11,7 @@ export default {
     extend: {
       fontFamily: {
         body: ['Inter', 'sans-serif'],
-        headline: ['Inter', 'sans-serif'],
+        headline: ['Space Grotesk', 'sans-serif'],
         code: ['monospace'],
       },
       colors: {
@@ -88,10 +88,16 @@ export default {
             height: '0',
           },
         },
+        'mark-complete': {
+          '0%': { transform: 'scale(1)', backgroundColor: 'transparent' },
+          '50%': { transform: 'scale(1.05)', backgroundColor: 'hsl(var(--secondary)/0.2)' },
+          '100%': { transform: 'scale(1)', backgroundColor: 'transparent' }
+        }
       },
       animation: {
         'accordion-down': 'accordion-down 0.2s ease-out',
         'accordion-up': 'accordion-up 0.2s ease-out',
+        'mark-complete': 'mark-complete 0.4s ease-out'
       },
     },
   },
