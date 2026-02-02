@@ -2,7 +2,7 @@
 
 import { useEffect, useState, use } from 'react';
 import { useRouter } from 'next/navigation';
-import { getStoredSkills, updateTopicStatus, updateTopicTime, getMoreResources } from '@/lib/firebase/store';
+import { getStoredSkills, updateTopicStatus, updateTopicTime, enrichTopicWithAI } from '@/lib/firebase/store';
 import { Skill, Milestone, Topic } from '@/lib/firebase/models';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -10,11 +10,25 @@ import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ArrowLeft, Clock, ExternalLink, RefreshCcw, Star, Trophy, Sparkles, Plus } from 'lucide-react';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { 
+  ArrowLeft, 
+  Clock, 
+  ExternalLink, 
+  RefreshCcw, 
+  Star, 
+  Trophy, 
+  Sparkles, 
+  Plus, 
+  Video, 
+  BookOpen, 
+  FileText,
+  ChevronRight
+} from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 
@@ -24,8 +38,9 @@ export default function SkillDetailPage({ params }: { params: Promise<{ id: stri
   const [skill, setSkill] = useState<Skill | null>(null);
   const [loadingResources, setLoadingResources] = useState<string | null>(null);
   const [timeDialogOpen, setTimeDialogOpen] = useState(false);
-  const [activeTopic, setActiveTopic] = useState<{ mId: string, tId: string } | null>(null);
+  const [activeTopicId, setActiveTopicId] = useState<{ mId: string, tId: string } | null>(null);
   const [minutesToAdd, setMinutesToAdd] = useState('15');
+  const [selectedTopic, setSelectedTopic] = useState<Topic | null>(null);
 
   const loadSkill = () => {
     const skills = getStoredSkills();
@@ -35,6 +50,12 @@ export default function SkillDetailPage({ params }: { params: Promise<{ id: stri
       return;
     }
     setSkill(found);
+    if (selectedTopic) {
+      const updatedTopic = found.milestones
+        .flatMap(m => m.topics)
+        .find(t => t.id === selectedTopic.id);
+      if (updatedTopic) setSelectedTopic(updatedTopic);
+    }
   };
 
   useEffect(() => {
@@ -56,13 +77,13 @@ export default function SkillDetailPage({ params }: { params: Promise<{ id: stri
   };
 
   const handleAddTime = (mId: string, tId: string) => {
-    setActiveTopic({ mId, tId });
+    setActiveTopicId({ mId, tId });
     setTimeDialogOpen(true);
   };
 
   const submitTime = () => {
-    if (activeTopic && minutesToAdd) {
-      updateTopicTime(skill.id, activeTopic.mId, activeTopic.tId, parseInt(minutesToAdd));
+    if (activeTopicId && minutesToAdd) {
+      updateTopicTime(skill.id, activeTopicId.mId, activeTopicId.tId, parseInt(minutesToAdd));
       setTimeDialogOpen(false);
       setMinutesToAdd('15');
       toast({ title: "Time Tracked", description: `Added ${minutesToAdd} minutes to your learning sessions.` });
@@ -70,15 +91,20 @@ export default function SkillDetailPage({ params }: { params: Promise<{ id: stri
     }
   };
 
-  const fetchMoreResources = async (milestone: Milestone, topic: Topic) => {
-    setLoadingResources(topic.id);
+  const fetchAIStudyMaterial = async (mId: string, tId: string) => {
+    setLoadingResources(tId);
     try {
-      const more = await getMoreResources(skill.name, milestone.name, topic.name);
-      // In a real app we'd save these back to the topic. 
-      // For the demo, we show them via a toast or mock update
+      await enrichTopicWithAI(skill.id, mId, tId);
       toast({ 
-        title: "AI Resources Curated", 
-        description: more.slice(0, 3).join(", ") 
+        title: "Study Material Generated", 
+        description: "Notes, videos, and docs are now available for this topic." 
+      });
+      loadSkill();
+    } catch (err) {
+      toast({ 
+        title: "Generation Failed", 
+        description: "Could not curate materials. Please try again.",
+        variant: "destructive"
       });
     } finally {
       setLoadingResources(null);
@@ -86,8 +112,8 @@ export default function SkillDetailPage({ params }: { params: Promise<{ id: stri
   };
 
   return (
-    <div className="container mx-auto p-6 max-w-5xl space-y-8 pb-20">
-      <Button variant="ghost" className="mb-4 -ml-2" onClick={() => router.back()}>
+    <div className="container mx-auto p-6 max-w-7xl space-y-8 pb-20">
+      <Button variant="ghost" className="mb-4 -ml-2" onClick={() => router.push('/')}>
         <ArrowLeft className="mr-2" size={18} />
         Back to Dashboard
       </Button>
@@ -122,8 +148,9 @@ export default function SkillDetailPage({ params }: { params: Promise<{ id: stri
         </div>
       </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div className="lg:col-span-2 space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        {/* Left Column: Learning Path */}
+        <div className="lg:col-span-5 space-y-6">
           <h2 className="text-2xl font-headline font-bold flex items-center gap-2">
             <RefreshCcw className="text-secondary" />
             Learning Path
@@ -154,71 +181,68 @@ export default function SkillDetailPage({ params }: { params: Promise<{ id: stri
                       <div 
                         key={topic.id} 
                         className={cn(
-                          "group flex items-start gap-4 p-4 rounded-lg border transition-all duration-300",
-                          topic.completed ? "bg-secondary/5 border-secondary/20 scale-[0.99] opacity-80" : "hover:border-primary/30"
+                          "group flex flex-col gap-3 p-4 rounded-lg border transition-all duration-300 cursor-pointer",
+                          topic.completed ? "bg-secondary/5 border-secondary/20" : "hover:border-primary/30",
+                          selectedTopic?.id === topic.id ? "ring-2 ring-primary border-primary" : ""
                         )}
+                        onClick={() => setSelectedTopic(topic)}
                       >
-                        <Checkbox 
-                          id={topic.id}
-                          checked={topic.completed}
-                          onCheckedChange={(checked) => handleToggleTopic(milestone.id, topic.id, !!checked)}
-                          className="mt-1"
-                        />
-                        <div className="flex-1 space-y-3">
-                          <div className="flex justify-between items-start">
-                            <label 
-                              htmlFor={topic.id} 
-                              className={cn(
-                                "font-semibold text-base leading-tight cursor-pointer",
+                        <div className="flex items-start gap-4">
+                          <Checkbox 
+                            id={topic.id}
+                            checked={topic.completed}
+                            onCheckedChange={(checked) => handleToggleTopic(milestone.id, topic.id, !!checked)}
+                            className="mt-1"
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                          <div className="flex-1 space-y-1">
+                            <div className="flex justify-between items-start">
+                              <span className={cn(
+                                "font-semibold text-base leading-tight",
                                 topic.completed && "line-through text-muted-foreground"
-                              )}
-                            >
-                              {topic.name}
-                            </label>
-                            <Badge variant="ghost" className="text-xs flex gap-1 items-center">
-                              <Clock size={12} />
-                              {topic.timeSpentMinutes}m
-                            </Badge>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-3">
-                            <Button 
-                              variant="outline" 
-                              size="sm" 
-                              className="h-7 text-xs px-2"
-                              onClick={() => handleAddTime(milestone.id, topic.id)}
-                            >
-                              <Plus size={12} className="mr-1" /> Track Time
-                            </Button>
-                            
-                            <Button 
-                              variant="ghost" 
-                              size="sm" 
-                              className="h-7 text-xs px-2 text-primary hover:text-primary hover:bg-primary/5"
-                              disabled={loadingResources === topic.id}
-                              onClick={() => fetchMoreResources(milestone, topic)}
-                            >
-                              <Sparkles size={12} className="mr-1" />
-                              {loadingResources === topic.id ? "Loading..." : "AI Resources"}
-                            </Button>
-                          </div>
-
-                          {topic.resources && topic.resources.length > 0 && topic.resources[0] !== "" && (
-                            <div className="pt-2 flex flex-wrap gap-2">
-                              {topic.resources.map((res, idx) => (
-                                <a 
-                                  key={idx} 
-                                  href={res.startsWith('http') ? res : `https://www.google.com/search?q=${encodeURIComponent(res)}`} 
-                                  target="_blank" 
-                                  rel="noreferrer"
-                                  className="text-xs bg-muted px-2 py-1 rounded flex items-center gap-1 hover:bg-muted/80 transition-colors border max-w-[200px] truncate"
-                                >
-                                  <ExternalLink size={10} />
-                                  {res}
-                                </a>
-                              ))}
+                              )}>
+                                {topic.name}
+                              </span>
+                              <Badge variant="ghost" className="text-xs flex gap-1 items-center">
+                                <Clock size={12} />
+                                {topic.timeSpentMinutes}m
+                              </Badge>
                             </div>
-                          )}
+                            <div className="flex items-center gap-3">
+                              <Button 
+                                variant="ghost" 
+                                size="sm" 
+                                className="h-7 text-xs px-2 p-0 text-muted-foreground hover:text-primary"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleAddTime(milestone.id, topic.id);
+                                }}
+                              >
+                                <Plus size={12} className="mr-1" /> Time
+                              </Button>
+                              {!topic.notes && (
+                                <Button 
+                                  variant="ghost" 
+                                  size="sm" 
+                                  className="h-7 text-xs px-2 p-0 text-primary animate-pulse"
+                                  disabled={loadingResources === topic.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    fetchAIStudyMaterial(milestone.id, topic.id);
+                                  }}
+                                >
+                                  <Sparkles size={12} className="mr-1" />
+                                  {loadingResources === topic.id ? "Curating..." : "Get AI Materials"}
+                                </Button>
+                              )}
+                              {topic.notes && (
+                                <span className="text-xs text-green-600 flex items-center gap-1 font-medium">
+                                  <FileText size={12} /> Study Ready
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <ChevronRight size={16} className="text-muted-foreground shrink-0 self-center" />
                         </div>
                       </div>
                     ))}
@@ -229,42 +253,133 @@ export default function SkillDetailPage({ params }: { params: Promise<{ id: stri
           </Accordion>
         </div>
 
-        <div className="space-y-6">
-          <Card className="bg-secondary text-white shadow-xl">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Trophy size={20} />
-                Daily Motivation
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-white/90 italic font-medium">
-                "The expert in anything was once a beginner. Take one small step today, master one small topic."
-              </p>
-              <Separator className="my-4 bg-white/20" />
-              <div className="space-y-4">
-                <div className="flex justify-between items-center text-sm">
-                  <span>Current Streak</span>
-                  <span className="font-bold">4 Days</span>
+        {/* Right Column: Content Viewer */}
+        <div className="lg:col-span-7">
+          {selectedTopic ? (
+            <Card className="sticky top-8 border-none shadow-none bg-transparent">
+              <CardHeader className="px-0">
+                <div className="flex items-center justify-between mb-2">
+                  <Badge className="bg-secondary">{selectedTopic.completed ? 'Mastered' : 'Learning'}</Badge>
+                  <Button 
+                    variant="outline" 
+                    size="sm" 
+                    onClick={() => {
+                      const mId = selectedTopic.id.split('-t-')[0];
+                      fetchAIStudyMaterial(mId, selectedTopic.id);
+                    }}
+                    disabled={loadingResources === selectedTopic.id}
+                  >
+                    <Sparkles size={14} className="mr-2" /> Refresh Materials
+                  </Button>
                 </div>
-                <div className="flex justify-between items-center text-sm">
-                  <span>Goal for Today</span>
-                  <span className="font-bold">30 mins</span>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+                <CardTitle className="text-3xl font-headline font-bold text-primary">{selectedTopic.name}</CardTitle>
+              </CardHeader>
+              <CardContent className="px-0 space-y-8">
+                {selectedTopic.notes ? (
+                  <div className="space-y-8">
+                    <section className="bg-card border rounded-2xl p-8 shadow-sm">
+                      <h3 className="text-xl font-headline font-bold mb-4 flex items-center gap-2">
+                        <FileText className="text-primary" /> Study Notes
+                      </h3>
+                      <div className="prose prose-sm max-w-none text-muted-foreground whitespace-pre-wrap leading-relaxed">
+                        {selectedTopic.notes}
+                      </div>
+                    </section>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Quick Tips</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4 text-sm text-muted-foreground">
-              <p>• Try <b>active recall</b>: explain a topic back to yourself after reading.</p>
-              <p>• Use <b>spaced repetition</b>: review completed milestones every 7 days.</p>
-              <p>• Track your time consistently to visualize your dedication.</p>
-            </CardContent>
-          </Card>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                      <section className="bg-card border rounded-2xl p-6 shadow-sm">
+                        <h3 className="text-lg font-headline font-bold mb-4 flex items-center gap-2">
+                          <Video className="text-red-500" /> Video References
+                        </h3>
+                        <div className="space-y-3">
+                          {selectedTopic.videoReferences?.map((video, idx) => (
+                            <a 
+                              key={idx} 
+                              href={video.url} 
+                              target="_blank" 
+                              className="block p-3 rounded-lg border bg-muted/30 hover:bg-muted/50 hover:border-primary/30 transition-all text-sm font-medium flex justify-between items-center group"
+                            >
+                              <span className="truncate flex-1 pr-4">{video.title}</span>
+                              <ExternalLink size={14} className="text-muted-foreground group-hover:text-primary" />
+                            </a>
+                          ))}
+                        </div>
+                      </section>
+
+                      <section className="bg-card border rounded-2xl p-6 shadow-sm">
+                        <h3 className="text-lg font-headline font-bold mb-4 flex items-center gap-2">
+                          <BookOpen className="text-blue-500" /> Documentation
+                        </h3>
+                        <div className="space-y-3">
+                          {selectedTopic.documentation?.map((doc, idx) => (
+                            <a 
+                              key={idx} 
+                              href={doc.url} 
+                              target="_blank" 
+                              className="block p-3 rounded-lg border bg-muted/30 hover:bg-muted/50 hover:border-primary/30 transition-all text-sm font-medium flex justify-between items-center group"
+                            >
+                              <span className="truncate flex-1 pr-4">{doc.title}</span>
+                              <ExternalLink size={14} className="text-muted-foreground group-hover:text-primary" />
+                            </a>
+                          ))}
+                        </div>
+                      </section>
+                    </div>
+
+                    <section className="bg-card border rounded-2xl p-6 shadow-sm">
+                      <h3 className="text-lg font-headline font-bold mb-4 flex items-center gap-2">
+                        <FileText className="text-green-500" /> Helpful Articles
+                      </h3>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {selectedTopic.articles?.map((article, idx) => (
+                          <a 
+                            key={idx} 
+                            href={article.url} 
+                            target="_blank" 
+                            className="block p-3 rounded-lg border bg-muted/30 hover:bg-muted/50 hover:border-primary/30 transition-all text-sm font-medium flex justify-between items-center group"
+                          >
+                            <span className="truncate flex-1 pr-4">{article.title}</span>
+                            <ExternalLink size={14} className="text-muted-foreground group-hover:text-primary" />
+                          </a>
+                        ))}
+                      </div>
+                    </section>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center py-20 bg-muted/20 rounded-2xl border-2 border-dashed">
+                    <div className="bg-primary/10 p-4 rounded-full text-primary mb-4">
+                      <Sparkles size={48} />
+                    </div>
+                    <h3 className="text-xl font-headline font-semibold mb-2 text-center">AI Study Assistant is Ready</h3>
+                    <p className="text-muted-foreground text-center max-w-sm mb-6 px-4">
+                      Click the button below to generate comprehensive notes, curated videos, and documentation for <b>{selectedTopic.name}</b>.
+                    </p>
+                    <Button 
+                      className="bg-secondary hover:bg-secondary/90"
+                      onClick={() => {
+                        const mId = selectedTopic.id.split('-t-')[0];
+                        fetchAIStudyMaterial(mId, selectedTopic.id);
+                      }}
+                      disabled={loadingResources === selectedTopic.id}
+                    >
+                      {loadingResources === selectedTopic.id ? (
+                        <RefreshCcw className="mr-2 animate-spin" size={18} />
+                      ) : (
+                        <Sparkles className="mr-2" size={18} />
+                      )}
+                      {loadingResources === selectedTopic.id ? "Generating Materials..." : "Generate Study Material"}
+                    </Button>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="h-full flex flex-col items-center justify-center py-20 text-center opacity-40">
+              <BookOpen size={64} className="mb-4 text-muted-foreground" />
+              <h3 className="text-2xl font-headline font-bold">Select a Topic</h3>
+              <p className="max-w-xs">Pick a topic from your learning path to view notes and resources.</p>
+            </div>
+          )}
         </div>
       </div>
 

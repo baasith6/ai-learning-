@@ -1,9 +1,18 @@
+export interface Resource {
+  title: string;
+  url: string;
+}
+
 export interface Topic {
   id: string;
   name: string;
   completed: boolean;
   timeSpentMinutes: number;
   resources: string[];
+  notes?: string;
+  videoReferences?: Resource[];
+  documentation?: Resource[];
+  articles?: Resource[];
   completedAt?: string;
 }
 
